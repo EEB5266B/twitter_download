@@ -106,7 +106,8 @@ async def download_user_media(
     try:
         rl_cb = _make_rate_limit_handler(progress, on_progress, on_log)
         profile = await api.get_user_profile(clean_user, on_rate_limit=rl_cb, cancel_event=cancel_event)
-        save_dir = os.path.join(config.resolved_save_root(), profile.screen_name)
+        # 目录名沿用调用方传入的用户名（CI 即 user_list token），避免与服务器已有目录大小写不一致
+        save_dir = os.path.join(config.resolved_save_root(), clean_user)
         os.makedirs(save_dir, exist_ok=True)
 
         _emit_log(

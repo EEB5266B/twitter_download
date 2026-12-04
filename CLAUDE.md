@@ -62,7 +62,7 @@ CLI 子命令：`run`（默认）、`ci`、`user`、`tweet`、`search`、`reply`
 
 ### Output files / CSV contract
 
-- 每用户目录：`save_path/<profile.screen_name>/`，媒体为 `md5(...).ext`。
+- 每用户目录：`save_path/<调用方传入的用户名>/`（CI 为 `user_list` token，保留服务器已有目录大小写），媒体为 `md5(...).ext`。
 - CSV 文件名 `{screen_name}-{YYYY-MM-DD_HH-MM-SS}.csv`，前 3 行为 preamble（用户名、时间范围、保存路径），列名固定：
   `Tweet Date, Display Name, User Name, Tweet URL, Media Type, Media URL, Saved Filename, Tweet Content, Favorite Count, Retweet Count, Reply Count`。
 - 远端导入器按 `Saved Filename` stat 文件、按 `Media URL` 去重；改动列名或文件名时必须保持该契约。

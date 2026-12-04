@@ -16,6 +16,7 @@ from core import (
     download_user_text,
     load_config,
 )
+from ci_runner import run_ci_batch
 
 
 MODE_LABELS = {
@@ -83,6 +84,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser('run', help='按 settings.json 批量运行（默认行为）')
 
+    p_ci = sub.add_parser('ci', help='CI 批处理：读取 download_info.json 并输出 error_user')
+    p_ci.add_argument('--info-file', default='download_info.json', help='下载账号信息文件（默认 download_info.json）')
+
     p_user = sub.add_parser('user', help='下载指定用户媒体')
     p_user.add_argument('users', nargs='+', help='用户名列表（可带或不带 @）')
     p_user.add_argument('--mode', choices=VALID_MODES, default=None, help='下载模式')
@@ -127,6 +131,8 @@ async def run_cli(argv: List[str] = None):
 
     if not args.command or args.command == 'run':
         await run_config_batch(config)
+    elif args.command == 'ci':
+        await run_ci_batch(config, args.info_file)
     elif args.command == 'user':
         for u in args.users:
             res = await download_user_media(

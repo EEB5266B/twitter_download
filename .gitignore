@@ -1,6 +1,7 @@
 # Cookie & credentials (DO NOT COMMIT)
 cookies.txt
 *cookies*.txt
+download_info.json
 
 # Python & virtual environments
 __pycache__/

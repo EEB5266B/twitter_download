@@ -1,20 +1,23 @@
 import asyncio
+import hashlib
 import os
 import pickle
-from typing import Callable, Optional, Set
+from typing import Callable, Iterable, Optional, Set
 import httpx
 
 from .models import MediaItem
+from .postprocess import postprocess_media
 
 
 class DownloadCache:
     """崩溃安全的增量去重缓存（每完成一条实时追加写盘，并兼容读取旧版 cache_data.log）。"""
 
-    def __init__(self, save_dir: str, enabled: bool = True):
+    def __init__(self, save_dir: str, enabled: bool = True, seed: Optional[Iterable[str]] = None):
         self.enabled = enabled
         self.log_path = os.path.join(save_dir, 'downloaded_urls.log')
         self.legacy_pickle_path = os.path.join(save_dir, 'cache_data.log')
         self._seen: Set[str] = set()
+        self._seed: Set[str] = {str(x) for x in seed} if seed else set()
         if enabled:
             self._load()
 
@@ -40,7 +43,12 @@ class DownloadCache:
                 pass
 
     def contains(self, url: str) -> bool:
-        return self.enabled and url in self._seen
+        if not self.enabled:
+            return False
+        if url in self._seen:
+            return True
+        # 旧版缓存/远端种子以 md5(媒体原始 URL) 为键
+        return url in self._seed or hashlib.md5(url.encode('utf-8')).hexdigest() in self._seed
 
     def mark(self, url: str):
         if not self.enabled or url in self._seen:
@@ -69,6 +77,7 @@ class AsyncMediaDownloader:
         on_item_done: Optional[Callable[[MediaItem, str], None]] = None,
         on_log: Optional[Callable[[str], None]] = None,
         cancel_event: Optional[asyncio.Event] = None,
+        cache_seed: Optional[Iterable[str]] = None,
     ):
         self.save_dir = save_dir
         self.concurrency = max(1, concurrency)
@@ -80,7 +89,7 @@ class AsyncMediaDownloader:
         self.cancel_event = cancel_event
 
         os.makedirs(save_dir, exist_ok=True)
-        self.cache = DownloadCache(save_dir, enabled=skip_downloaded)
+        self.cache = DownloadCache(save_dir, enabled=skip_downloaded, seed=cache_seed)
         self._queue: asyncio.Queue = asyncio.Queue(maxsize=max(32, self.concurrency * 8))
         self._client: Optional[httpx.AsyncClient] = None
         self._workers: list = []
@@ -184,6 +193,17 @@ class AsyncMediaDownloader:
                     return
 
                 os.replace(part_path, dest_path)
+
+                # 回写媒体日期 / PNG 转 JPEG（best-effort，不中断下载）
+                try:
+                    final_path = await asyncio.to_thread(postprocess_media, item, dest_path)
+                    if final_path and final_path != dest_path:
+                        item.filename = os.path.basename(final_path)
+                        item.saved_path = final_path
+                except Exception as e:
+                    if self.on_log:
+                        self.on_log(f'[后处理失败] {item.filename}: {e}')
+
                 self.downloaded += 1
                 self.cache.mark(item.url)
                 if self.on_log:

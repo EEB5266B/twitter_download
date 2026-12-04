@@ -166,6 +166,13 @@ def build_image_download_url(media_url: str, image_format: str = 'orig') -> Tupl
     return f'{media_url}?format=jpg&name=4096x4096', 'jpg'
 
 
+def build_md5_filename(raw_url: str, ext: str, *, is_video: bool = False, image_format: str = 'orig') -> str:
+    """按旧版规则生成 md5 文件名：orig 图片哈希带 ?name=orig 的下载 URL，其余哈希原始 URL。"""
+    fmt = (image_format or 'orig').lower()
+    source = raw_url if (is_video or fmt != 'orig') else raw_url + '?name=orig'
+    return f'{hashlib.md5(source.encode("utf-8")).hexdigest()}.{ext}'
+
+
 @dataclass
 class AppConfig:
     cookie: str = 'cookies.txt'

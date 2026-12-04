@@ -2,7 +2,7 @@ import asyncio
 from datetime import datetime
 import os
 import time
-from typing import Callable, List, Optional
+from typing import Callable, Iterable, List, Optional
 
 from .api import (
     TwitterAPI,
@@ -80,8 +80,12 @@ async def download_user_media(
     on_progress: ProgressCallback = None,
     on_log: LogCallback = None,
     cancel_event: Optional[asyncio.Event] = None,
+    cache_seed: Optional[Iterable[str]] = None,
 ) -> TaskResult:
-    """下载指定用户的媒体文件，mode 可选: media / retweet / highlights / likes。"""
+    """下载指定用户的媒体文件，mode 可选: media / retweet / highlights / likes。
+
+    cache_seed: 预置去重键（媒体 URL 或其 md5），用于 CI 从远端同步已下载列表。
+    """
     t0 = time.time()
     use_mode = mode or config.mode or 'media'
     use_range = config.time_range if time_range is None else time_range
@@ -158,9 +162,11 @@ async def download_user_media(
                 on_item_done=_on_item_done,
                 on_log=on_log if config.log_output else None,
                 cancel_event=cancel_event,
+                cache_seed=cache_seed,
             ) as downloader:
                 cursor = ''
                 first_page = True
+                empty_first_page = False
                 while True:
                     if cancel_event and cancel_event.is_set():
                         progress.phase = 'cancelled'
@@ -172,6 +178,7 @@ async def download_user_media(
                     progress.api_calls = api.api_calls - api_calls_before
                     _emit_progress(on_progress, progress)
 
+                    is_first_page = first_page
                     raw_entries, next_cursor, is_done = await api.fetch_user_timeline_page(
                         profile,
                         mode=use_mode,
@@ -180,6 +187,8 @@ async def download_user_media(
                         on_rate_limit=rl_cb,
                         cancel_event=cancel_event,
                     )
+                    if is_first_page and use_mode == 'media' and not raw_entries:
+                        empty_first_page = True
                     first_page = False
                     progress.pages_fetched += 1
                     progress.api_calls = api.api_calls - api_calls_before
@@ -264,6 +273,7 @@ async def download_user_media(
             elapsed_seconds=round(time.time() - t0, 2),
             csv_paths=csv_paths,
             md_paths=md_paths,
+            error_category='empty' if empty_first_page else '',
         )
     except (TwitterAPIError, ValueError, FileNotFoundError) as e:
         progress.phase = 'error'
@@ -282,6 +292,7 @@ async def download_user_media(
             csv_paths=csv_paths,
             md_paths=md_paths,
             error=str(e),
+            error_category=getattr(e, 'category', '') or 'other',
         )
     finally:
         if own_api:

@@ -6,7 +6,7 @@ import time
 from typing import Callable, Dict, List, Optional, Tuple
 import httpx
 
-from .config import build_image_download_url, format_timestamp
+from .config import build_image_download_url, build_md5_filename
 from .models import MediaItem, ReplyRecord, TweetRecord, UserProfile
 from .transaction import TransactionProvider
 
@@ -165,10 +165,12 @@ ENDPOINTS = {
 
 
 class TwitterAPIError(Exception):
-    def __init__(self, message: str, status_code: Optional[int] = None, rate_limit_reset: Optional[int] = None):
+    def __init__(self, message: str, status_code: Optional[int] = None, rate_limit_reset: Optional[int] = None,
+                 category: str = ''):
         super().__init__(message)
         self.status_code = status_code
         self.rate_limit_reset = rate_limit_reset
+        self.category = category
 
 
 # ==================== GraphQL 通用解析工具（兼容新旧两套字段） ====================
@@ -332,7 +334,7 @@ def extract_media_from_tweet(
     image_format: str = 'orig',
     include_retweet: bool = False,
     use_tweet_author: bool = False,
-    filename_style: str = 'user',  # 'user' | 'search' | 'reply' | 'tweet'
+    filename_style: str = 'user',  # 已弃用：文件名统一为 md5，保留参数以兼容调用方
     strip_trailing_tco: bool = False,
 ) -> List[MediaItem]:
     """统一抽取单条推文中的所有图片/视频 MediaItem（兼容原创、转推、喜欢、搜索、单推文）。"""
@@ -382,10 +384,9 @@ def extract_media_from_tweet(
 
     tweet_id = target_obj.get('rest_id') or target_legacy.get('id_str') or ''
     full_text = extract_full_text(target_obj, strip_trailing_tco=strip_trailing_tco)
-    time_str = format_timestamp(tweet_msecs, '%Y-%m-%d %H-%M')
 
     items: List[MediaItem] = []
-    for idx, media in enumerate(media_list, start=1):
+    for media in media_list:
         is_vid = 'video_info' in media
         if is_vid and not has_video:
             continue
@@ -397,25 +398,15 @@ def extract_media_from_tweet(
             download_url = raw_url
             media_type = 'Video'
             ext = 'mp4'
-            tag_kind = 'vid'
         else:
             raw_url = media.get('media_url_https', '')
             if not raw_url:
                 continue
             download_url, ext = build_image_download_url(raw_url, image_format)
             media_type = 'Image'
-            tag_kind = 'img'
 
         tweet_url = media.get('expanded_url') or f'https://x.com/{author_sn}/status/{tweet_id}'
-        if filename_style == 'search':
-            fname = f'{time_str}_@{author_sn}_{tweet_id}_{idx}.{ext}'
-        elif filename_style == 'reply':
-            fname = f'{time_str}_@{author_sn}_{tweet_id}_{idx}_reply.{ext}'
-        elif filename_style == 'tweet':
-            fname = f'{time_str}_@{author_sn}_{tweet_id}_{idx}.{ext}'
-        else:
-            suffix = '-retweet' if is_retweet else ''
-            fname = f'{time_str}-{tag_kind}{suffix}_{tweet_id}_{idx}.{ext}'
+        fname = build_md5_filename(raw_url, ext, is_video=is_vid, image_format=image_format)
 
         items.append(
             MediaItem(
@@ -667,7 +658,13 @@ class TwitterAPI:
             **kwargs,
         )
         user_res = data.get('data', {}).get('user', {}).get('result')
-        if not user_res or 'rest_id' not in user_res:
+        if not user_res:
+            raise TwitterAPIError(
+                f'未找到用户 @{clean_sn}（可能账号不存在、被冻结或已改名）', category='not_found')
+        if user_res.get('__typename') == 'UserUnavailable':
+            raise TwitterAPIError(
+                f'用户 @{clean_sn} 不可用（可能被锁定、注销或拉黑）', category='unavailable')
+        if 'rest_id' not in user_res:
             raise TwitterAPIError(f'未找到用户 @{clean_sn}（可能账号不存在、被冻结或已改名）')
 
         name, real_sn = extract_user_names(user_res)
@@ -733,6 +730,9 @@ class TwitterAPI:
 
         data = await self._graphql_get(ep_key, variables, referer=f'https://x.com/{user.screen_name}', **kwargs)
         user_res = data.get('data', {}).get('user', {}).get('result', {})
+        if isinstance(user_res, dict) and user_res.get('__typename') == 'UserUnavailable':
+            raise TwitterAPIError(
+                f'用户 @{user.screen_name} 不可用（可能被锁定、注销或拉黑）', category='unavailable')
         instructions = extract_timeline_instructions(user_res)
         if not instructions:
             return [], None, True

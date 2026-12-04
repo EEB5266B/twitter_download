@@ -103,6 +103,7 @@ class TaskResult:
     csv_paths: List[str] = field(default_factory=list)
     md_paths: List[str] = field(default_factory=list)
     error: str = ''
+    error_category: str = ''  # 'unavailable' | 'not_found' | 'empty' | 'other' | ''
 
     def to_dict(self) -> dict:
         return asdict(self)

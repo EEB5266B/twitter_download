@@ -73,6 +73,7 @@ jobs:
         TARGET: /twitter-user
         ARGS: -av --temp-dir=/tmp
     - name: Shutdown Server
+      if: always()
       env:
         ERROR_USER: ${{ steps.run_application.outputs.error_user }}
       run: |
@@ -82,6 +83,7 @@ jobs:
           --data-urlencode "key=${{ inputs.shutdown_key }}" \
           --data-urlencode "error_user=$ERROR_USER"
     - name: Delete workflow runs
+      if: always()
       uses: Mattraks/delete-workflow-runs@v2
       with:
         token: ${{ github.token }}

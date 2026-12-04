@@ -33,7 +33,7 @@ CLI 子命令：`run`（默认）、`ci`、`user`、`tweet`、`search`、`reply`
 - `core/config.py` — `AppConfig`、cookie 解析、时间范围、URL/md5 文件名工具。
 - `core/tasks.py` — 各下载任务（`download_user_media` 等），进度/CSV/Markdown 编排。
 - `core/downloader.py` — `AsyncMediaDownloader`（asyncio.Queue + worker 池、`.part` 原子写入、重试/取消）与 `DownloadCache`。
-- `core/postprocess.py` — 下载后处理：PNG→JPEG、jpg/mp4 日期与备注回写（best-effort）。
+- `core/postprocess.py` — 下载后处理：jpg/mp4 日期与备注回写（best-effort）；仅在 `image_format=jpg` 时把 PNG 转 JPEG。
 - `core/exporters.py` — CSV / Markdown 导出。
 - `core/models.py` — `MediaItem`、`TaskResult`、`DownloadProgress` 等数据类。
 - `core/transaction.py` — `x-client-transaction-id` 生成。
@@ -49,7 +49,7 @@ CLI 子命令：`run`（默认）、`ci`、`user`、`tweet`、`search`、`reply`
    - 图片 `jpg/png`：`md5(原始 URL).<jpg|png>`
    `extract_media_from_tweet` 的 `filename_style` 参数保留但不再影响命名。
 2. **去重缓存种子**：`DownloadCache.contains()` 同时匹配 raw URL 与 `md5(raw URL)`；`download_user_media(cache_seed=...)` 由 CI 传入服务器下发的 md5 列表。
-3. **下载后处理**：`AsyncMediaDownloader._process_item` 在 `os.replace` 后调用 `postprocess_media`；PNG 转 JPEG 后会同步更新 `item.filename/saved_path`，确保 CSV 的 `Saved Filename` 指向真实文件。
+3. **下载后处理**：`AsyncMediaDownloader._process_item` 在 `os.replace` 后调用 `postprocess_media`；若发生 PNG 转 JPEG，会同步更新 `item.filename/saved_path`，确保 CSV 的 `Saved Filename` 指向真实文件。`image_format=orig/png` 时保持原格式。
 4. **错误分类**：`TaskResult.error_category` 取值 `unavailable` / `not_found` / `empty` / `other`；`ci` 命令汇总为 `error_user` JSON 写入 `$GITHUB_OUTPUT`。仅在明确用户不存在时归 `not_found`；401/403/429/网络异常归 `other`。
 
 ### API request pattern
@@ -66,7 +66,7 @@ CLI 子命令：`run`（默认）、`ci`、`user`、`tweet`、`search`、`reply`
 - CSV 文件名 `{screen_name}-{YYYY-MM-DD_HH-MM-SS}.csv`，前 3 行为 preamble（用户名、时间范围、保存路径），列名固定：
   `Tweet Date, Display Name, User Name, Tweet URL, Media Type, Media URL, Saved Filename, Tweet Content, Favorite Count, Retweet Count, Reply Count`。
 - 远端导入器按 `Saved Filename` stat 文件、按 `Media URL` 去重；改动列名或文件名时必须保持该契约。
-- Markdown 在下载前写入，PNG→JPG 后可能引用旧扩展名；CI 默认 `md_output=false`。
+- Markdown 在下载前写入；若 `image_format=jpg` 触发 PNG→JPG，可能引用旧扩展名；CI 默认 `md_output=false`。
 
 ## CI
 

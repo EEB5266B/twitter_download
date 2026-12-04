@@ -78,12 +78,14 @@ class AsyncMediaDownloader:
         on_log: Optional[Callable[[str], None]] = None,
         cancel_event: Optional[asyncio.Event] = None,
         cache_seed: Optional[Iterable[str]] = None,
+        image_format: str = 'orig',
     ):
         self.save_dir = save_dir
         self.concurrency = max(1, concurrency)
         self.proxy = proxy
         self.skip_downloaded = skip_downloaded
         self.max_retries = max_retries
+        self.image_format = image_format
         self.on_item_done = on_item_done
         self.on_log = on_log
         self.cancel_event = cancel_event
@@ -148,10 +150,10 @@ class AsyncMediaDownloader:
         dest_path = os.path.join(self.save_dir, item.filename)
         item.saved_path = dest_path
 
-        # 跳过已下载（缓存命中或本地已有非空文件）
+        # 跳过已下载（缓存命中或本地已有非空文件；PNG 转换后需检查同名 .jpg）
         if self.skip_downloaded and (
             self.cache.contains(item.url)
-            or (os.path.isfile(dest_path) and os.path.getsize(dest_path) > 0)
+            or self._local_file_ready(dest_path)
         ):
             self.skipped += 1
             self.cache.mark(item.url)
@@ -196,7 +198,8 @@ class AsyncMediaDownloader:
 
                 # 回写媒体日期 / PNG 转 JPEG（best-effort，不中断下载）
                 try:
-                    final_path = await asyncio.to_thread(postprocess_media, item, dest_path)
+                    final_path = await asyncio.to_thread(
+                        postprocess_media, item, dest_path, image_format=self.image_format)
                     if final_path and final_path != dest_path:
                         item.filename = os.path.basename(final_path)
                         item.saved_path = final_path
@@ -220,6 +223,13 @@ class AsyncMediaDownloader:
                     self._emit_done(item, 'failed')
                     return
                 await asyncio.sleep(min(10, 2 ** attempt))
+
+    @staticmethod
+    def _local_file_ready(path: str) -> bool:
+        candidates = [path]
+        if path.lower().endswith('.png'):
+            candidates.append(os.path.splitext(path)[0] + '.jpg')
+        return any(os.path.isfile(p) and os.path.getsize(p) > 0 for p in candidates)
 
     @staticmethod
     def _remove_part(path: str):

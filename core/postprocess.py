@@ -32,10 +32,15 @@ def _set_image_metadata(path: str, item: MediaItem) -> None:
     try:
         import piexif
         dt = time.strftime('%Y:%m:%d %H:%M:%S', _tweet_datetime(item)).encode('utf-8')
+        text = item.text or ''
+        try:
+            comment = b'ASCII\x00\x00\x00' + text.encode('ascii')
+        except UnicodeEncodeError:
+            comment = b'UNICODE\x00' + text.encode('utf-16')
         exif_dict = piexif.load(path)
         exif_dict['Exif'][piexif.ExifIFD.DateTimeOriginal] = dt
         exif_dict['Exif'][piexif.ExifIFD.DateTimeDigitized] = dt
-        exif_dict['Exif'][piexif.ExifIFD.UserComment] = b'ASCII\x00\x00\x00' + (item.text or '').encode('utf-8')
+        exif_dict['Exif'][piexif.ExifIFD.UserComment] = comment
         piexif.insert(piexif.dump(exif_dict), path)
     except Exception:
         pass
@@ -59,9 +64,13 @@ def _set_video_metadata(path: str, item: MediaItem) -> None:
         pass
 
 
-def postprocess_media(item: MediaItem, path: str) -> str:
-    """PNG 转 JPEG 后按类型写日期；返回最终文件路径。任何步骤失败都保持可继续。"""
-    final_path = convert_png_to_jpeg(path) if path.lower().endswith('.png') else path
+def postprocess_media(item: MediaItem, path: str, *, image_format: str = 'orig') -> str:
+    """按类型写日期；仅在请求 jpg 时把 PNG 转为 JPEG。返回最终文件路径。
+
+    任何步骤失败都保持可继续。
+    """
+    convert = (image_format or 'orig').lower() == 'jpg' and path.lower().endswith('.png')
+    final_path = convert_png_to_jpeg(path) if convert else path
     lower = final_path.lower()
     if lower.endswith('.mp4'):
         _set_video_metadata(final_path, item)

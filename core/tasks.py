@@ -164,6 +164,7 @@ async def download_user_media(
                 on_log=on_log if config.log_output else None,
                 cancel_event=cancel_event,
                 cache_seed=cache_seed,
+                image_format=config.image_format,
             ) as downloader:
                 cursor = ''
                 first_page = True
@@ -371,6 +372,7 @@ async def download_tweet(
             on_item_done=_on_item_done,
             on_log=on_log if config.log_output else None,
             cancel_event=cancel_event,
+            image_format=config.image_format,
         ) as downloader:
             progress.phase = 'downloading'
             for item in media_items:
@@ -501,6 +503,7 @@ async def download_search(
                     on_item_done=_on_item_done,
                     on_log=on_log if config.log_output else None,
                     cancel_event=cancel_event,
+                    image_format=config.image_format,
                 ) as downloader:
                     cursor = ''
                     first_page = True
@@ -702,6 +705,7 @@ async def download_replies(
                 on_item_done=_on_item_done,
                 on_log=on_log if config.log_output else None,
                 cancel_event=cancel_event,
+                image_format=config.image_format,
             ) as downloader:
                 if is_single_tweet:
                     await _crawl_one_tweet_replies(tweet_id, user_name, csv_exp, downloader)

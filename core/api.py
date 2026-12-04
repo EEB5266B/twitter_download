@@ -730,7 +730,10 @@ class TwitterAPI:
 
         data = await self._graphql_get(ep_key, variables, referer=f'https://x.com/{user.screen_name}', **kwargs)
         user_res = data.get('data', {}).get('user', {}).get('result', {})
-        if isinstance(user_res, dict) and user_res.get('__typename') == 'UserUnavailable':
+        if not user_res or not isinstance(user_res, dict):
+            raise TwitterAPIError(
+                f'用户 @{user.screen_name} 时间线不可见（可能被锁定、注销或拉黑）', category='unavailable')
+        if user_res.get('__typename') == 'UserUnavailable':
             raise TwitterAPIError(
                 f'用户 @{user.screen_name} 不可用（可能被锁定、注销或拉黑）', category='unavailable')
         instructions = extract_timeline_instructions(user_res)

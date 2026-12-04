@@ -95,6 +95,7 @@ async def run_ci_batch(config: AppConfig, info_file: str = 'download_info.json')
     except Exception as e:
         print(f'CI 批处理发生严重错误：{e}')
         traceback.print_exc()
+        raise
     finally:
         payload = json.dumps(error_user, ensure_ascii=False, separators=(',', ':'))
         print(f'错误用户分类:{payload}')

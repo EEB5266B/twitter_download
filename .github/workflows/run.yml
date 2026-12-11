@@ -71,7 +71,7 @@ jobs:
         KEY: ${{ secrets.SSH_KEY }}
         SOURCE: twitter/
         TARGET: /twitter-user
-        ARGS: -av --temp-dir=/tmp
+        ARGS: -av --temp-dir=/tmp --exclude=downloaded_urls.log
     - name: Shutdown Server
       if: always()
       env:

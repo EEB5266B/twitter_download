@@ -6,7 +6,42 @@ import traceback
 from core import AppConfig, TwitterAPI, download_user_media
 
 
-CATEGORIES = ('unavailable', 'not_found', 'empty', 'other')
+# fork 专属：与 twitter_next 的 shared/types/task.ts、app/utils/copy.ts 保持一致
+TASK_ERROR_CATEGORIES = ('auth', 'rate_limit', 'unavailable', 'not_found', 'empty', 'other')
+
+ERROR_CATEGORY_LABELS = {
+    'auth': 'Cookie 失效/无权限',
+    'rate_limit': '触发限流',
+    'unavailable': '不可用',
+    'not_found': '不存在',
+    'empty': '无媒体',
+    'other': '其他',
+}
+
+
+def classify_error(exc: BaseException) -> str:
+    """优先取异常上的显式分类，其次按 HTTP 状态码兜底，最后归 other。"""
+    category = getattr(exc, 'category', '') or ''
+    if category in TASK_ERROR_CATEGORIES:
+        return category
+    status = getattr(exc, 'status_code', None)
+    if status == 429:
+        return 'rate_limit'
+    if status in (401, 403):
+        return 'auth'
+    return 'other'
+
+
+def category_label(category: str) -> str:
+    return ERROR_CATEGORY_LABELS.get(category, ERROR_CATEGORY_LABELS['other'])
+
+
+def result_status_text(success: bool, error: str, category: str) -> str:
+    """CLI / CI 共用的任务结果状态文案。"""
+    label = ERROR_CATEGORY_LABELS.get(category, '')
+    if success:
+        return f'完成 [{label}]' if label else '完成'
+    return f'失败 [{label}] ({error})' if label else f'失败 ({error})'
 
 
 def _parse_users(raw) -> list:
@@ -26,7 +61,7 @@ def _seed_map(raw) -> dict:
 
 
 def _print_result(res) -> None:
-    status = '完成' if res.success else f'失败 ({res.error})'
+    status = result_status_text(res.success, res.error, res.error_category)
     print(
         f'>>> 任务 [{res.task}] {status} | API {res.api_calls} 次 '
         f'| 已下 {res.downloaded} | 跳过 {res.skipped} | 失败 {res.failed}'
@@ -34,7 +69,7 @@ def _print_result(res) -> None:
 
 
 async def run_ci_batch(config: AppConfig, info_file: str = 'download_info.json') -> dict:
-    error_user = {category: [] for category in CATEGORIES}
+    error_user = {category: [] for category in TASK_ERROR_CATEGORIES}
 
     def add_error_user(user: str, category: str) -> None:
         if category not in error_user:
@@ -57,6 +92,15 @@ async def run_ci_batch(config: AppConfig, info_file: str = 'download_info.json')
 
             try:
                 cookie_str, ct0 = config.resolve_auth(str(entry.get('cookie') or ''))
+            except Exception as e:
+                category = 'auth'
+                print(f"账号 {entry.get('id', '?')} Cookie 解析失败 [{category_label(category)}]: {e}")
+                traceback.print_exc()
+                for user in users:
+                    add_error_user(user, category)
+                continue
+
+            try:
                 api = TwitterAPI(
                     cookie_str,
                     ct0,
@@ -64,10 +108,11 @@ async def run_ci_batch(config: AppConfig, info_file: str = 'download_info.json')
                     wait_on_rate_limit=config.wait_on_rate_limit,
                 )
             except Exception as e:
-                print(f"账号 {entry.get('id', '?')} 初始化失败: {e}")
+                category = classify_error(e)
+                print(f"账号 {entry.get('id', '?')} 初始化失败 [{category_label(category)}]: {e}")
                 traceback.print_exc()
                 for user in users:
-                    add_error_user(user, 'other')
+                    add_error_user(user, category)
                 continue
 
             try:
@@ -87,9 +132,10 @@ async def run_ci_batch(config: AppConfig, info_file: str = 'download_info.json')
                         elif res.error_category:
                             add_error_user(user, res.error_category)
                     except Exception as e:
-                        print(f'用户 {user} 处理过程中发生错误：{e}')
+                        category = classify_error(e)
+                        print(f'用户 {user} 处理过程中发生错误 [{category_label(category)}]：{e}')
                         traceback.print_exc()
-                        add_error_user(user, 'other')
+                        add_error_user(user, category)
             finally:
                 await api.close()
     except Exception as e:

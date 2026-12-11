@@ -627,12 +627,14 @@ class TwitterAPI:
                     f'API 调用次数已超限 (HTTP 429{reset_hint})',
                     status_code=429,
                     rate_limit_reset=reset_ts,
+                    category='rate_limit',
                 )
 
             if response.status_code in (401, 403):
                 raise TwitterAPIError(
                     f'Cookie 无效、已过期或无权访问 (HTTP {response.status_code})',
                     status_code=response.status_code,
+                    category='auth',
                 )
             if response.status_code != 200:
                 raise TwitterAPIError(

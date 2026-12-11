@@ -16,7 +16,7 @@ from core import (
     download_user_text,
     load_config,
 )
-from ci_runner import run_ci_batch
+from ci_runner import result_status_text, run_ci_batch
 
 
 MODE_LABELS = {
@@ -45,7 +45,7 @@ def make_cli_progress():
 
 
 def print_result(res: TaskResult):
-    status = '完成' if res.success else f'失败 ({res.error})'
+    status = result_status_text(res.success, res.error, res.error_category)
     print(
         f'>>> 任务 [{res.task}] {status} | 耗时 {res.elapsed_seconds}s | API {res.api_calls} 次 '
         f'| 已下 {res.downloaded} | 跳过 {res.skipped} | 失败 {res.failed}'
